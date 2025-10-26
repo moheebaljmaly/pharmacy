@@ -1,0 +1,1460 @@
+import 'package:flutter/material.dart';
+import 'package:fl_chart/fl_chart.dart';
+import 'package:provider/provider.dart';
+import 'package:intl/intl.dart';
+import 'package:printing/printing.dart';
+import '../../services/database_service.dart';
+import '../../services/theme_service.dart';
+import '../../models/sale.dart';
+import '../../models/medicine.dart';
+import '../../models/payment.dart';
+import '../../services/print_service.dart';
+import '../../utils/constants.dart';
+
+class ReportsScreen extends StatefulWidget {
+  const ReportsScreen({super.key});
+
+  @override
+  State<ReportsScreen> createState() => _ReportsScreenState();
+}
+
+class _ReportsScreenState extends State<ReportsScreen> {
+  String _selectedPeriod = 'الكل';
+  final TextEditingController _searchController = TextEditingController();
+  String _searchQuery = '';
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Consumer<ThemeService>(
+      builder: (context, themeService, child) {
+        final isDark = themeService.isDarkMode;
+        return Scaffold(
+          backgroundColor: isDark ? AppColors.darkBackground : AppColors.background,
+          body: SingleChildScrollView(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              children: [
+                // Period selector
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: isDark ? [
+                        AppColors.darkCardBackground,
+                        AppColors.darkSurfaceVariant,
+                      ] : [
+                        AppColors.cardBackground,
+                        AppColors.surfaceVariant,
+                      ],
+                    ),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                      color: isDark ? AppColors.darkBorder : AppColors.border,
+                      width: 1,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: isDark 
+                            ? AppColors.darkPrimary.withValues(alpha: 0.1)
+                            : AppColors.primary.withValues(alpha: 0.08),
+                        blurRadius: 10,
+                        offset: const Offset(0, 2),
+                      ),
+                    ],
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceAround,
+                    children: [
+                      _buildPeriodButton('الكل', _selectedPeriod == 'الكل', isDark),
+                      _buildPeriodButton('اليوم', _selectedPeriod == 'اليوم', isDark),
+                      _buildPeriodButton('الشهر', _selectedPeriod == 'الشهر', isDark),
+                      _buildPeriodButton('السنة', _selectedPeriod == 'السنة', isDark),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+                // Search and Filter Bar
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: isDark ? [
+                        AppColors.darkCardBackground,
+                        AppColors.darkSurfaceVariant,
+                      ] : [
+                        AppColors.cardBackground,
+                        AppColors.surfaceVariant,
+                      ],
+                    ),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                      color: isDark ? AppColors.darkBorder : AppColors.border,
+                      width: 1,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: isDark 
+                            ? AppColors.darkPrimary.withValues(alpha: 0.1)
+                            : AppColors.primary.withValues(alpha: 0.08),
+                        blurRadius: 10,
+                        offset: const Offset(0, 2),
+                      ),
+                    ],
+                  ),
+                  child: Column(
+                    children: [
+                      // Search Bar
+                      TextField(
+                        controller: _searchController,
+                        textAlign: TextAlign.right,
+                        style: TextStyle(
+                          fontFamily: 'Cairo',
+                          color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
+                        ),
+                        decoration: InputDecoration(
+                          hintText: 'البحث في الفواتير...',
+                          hintStyle: TextStyle(
+                            fontFamily: 'Cairo',
+                            color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+                          ),
+                          prefixIcon: Icon(
+                            Icons.search, 
+                            color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+                          ),
+                          suffixIcon: _searchQuery.isNotEmpty
+                              ? IconButton(
+                                  icon: const Icon(
+                                    Icons.clear,
+                                    color: Colors.grey,
+                                  ),
+                                  onPressed: () {
+                                    _searchController.clear();
+                                    setState(() {
+                                      _searchQuery = '';
+                                    });
+                                  },
+                                )
+                              : null,
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            borderSide: BorderSide(color: Colors.grey.shade300),
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            borderSide: const BorderSide(color: Color(0xFF1dc962)),
+                          ),
+                        ),
+                        onChanged: (value) {
+                          setState(() {
+                            _searchQuery = value;
+                          });
+                        },
+                      ),
+                      const SizedBox(height: 12),
+                      // Filter Buttons
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _buildFilterButton(
+                              'نقدي',
+                              Icons.money,
+                              _selectedPeriod == 'نقدي',
+                              () => _setFilter('نقدي'),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: _buildFilterButton(
+                              'آجل',
+                              Icons.credit_card,
+                              _selectedPeriod == 'آجل',
+                              () => _setFilter('آجل'),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: _buildFilterButton(
+                              'الكل',
+                              Icons.list,
+                              _selectedPeriod == 'الكل',
+                              () => _setFilter('الكل'),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+                // Summary cards
+                FutureBuilder<Map<String, dynamic>>(
+                  future: _loadReportData(context),
+                  builder: (context, snapshot) {
+                    if (snapshot.connectionState == ConnectionState.waiting) {
+                      return const Center(child: CircularProgressIndicator());
+                    }
+
+                    if (snapshot.hasError) {
+                      return Center(child: Text('حدث خطأ: ${snapshot.error}'));
+                    }
+
+                    final data = snapshot.data!;
+                    final reportData = data['reportData'] as ReportData;
+                    final medicines = data['medicines'] as List<Medicine>;
+
+                    return Column(
+                      children: [
+                        // First row of summary cards
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _buildSummaryCard(
+                                'إجمالي المبيعات',
+                                '${NumberFormat("#,##0", "ar_SA").format(reportData.totalSales)} ريال',
+                                Icons.receipt_long,
+                                const Color(0xFF2196F3),
+                              ),
+                            ),
+                            const SizedBox(width: 16),
+                            Expanded(
+                              child: _buildSummaryCard(
+                                'صافي الأرباح',
+                                '${NumberFormat("#,##0", "ar_SA").format(reportData.totalProfit)} ريال',
+                                Icons.account_balance_wallet,
+                                const Color(0xFF4CAF50),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 16),
+                        // Second row of summary cards
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _buildSummaryCard(
+                                'سندات القبض',
+                                '${NumberFormat("#,##0", "ar_SA").format(reportData.totalPayments)} ريال',
+                                Icons.payments,
+                                const Color(0xFF9C27B0),
+                              ),
+                            ),
+                            const SizedBox(width: 16),
+                            Expanded(
+                              child: _buildSummaryCard(
+                                'المجموع العام',
+                                '${NumberFormat("#,##0", "ar_SA").format(reportData.totalRevenue)} ريال',
+                                Icons.trending_up,
+                                const Color(0xFFFF9800),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 16),
+                        // Third row - average invoice
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _buildSummaryCard(
+                                'متوسط الفاتورة',
+                                '${NumberFormat("#,##0", "ar_SA").format(reportData.averageInvoiceAmount)} ريال',
+                                Icons.analytics,
+                                const Color(0xFF607D8B),
+                              ),
+                            ),
+                            const SizedBox(width: 16),
+                            Expanded(
+                              child: Container(), // Empty space for symmetry
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 16),
+                        // Most profitable products
+                        Container(
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: isDark ? [
+                                AppColors.darkCardBackground,
+                                AppColors.darkSurfaceVariant,
+                              ] : [
+                                AppColors.cardBackground,
+                                AppColors.surfaceVariant,
+                              ],
+                            ),
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(
+                              color: isDark ? AppColors.darkBorder : AppColors.border,
+                              width: 1,
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: isDark 
+                                    ? AppColors.darkPrimary.withValues(alpha: 0.1)
+                                    : AppColors.primary.withValues(alpha: 0.08),
+                                blurRadius: 15,
+                                offset: const Offset(0, 4),
+                                spreadRadius: 1,
+                              ),
+                            ],
+                          ),
+                          child: Column(
+                            children: [
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Container(
+                                        width: 40,
+                                        height: 40,
+                                        decoration: BoxDecoration(
+                                          color: const Color(
+                                            0xFF9C27B0,
+                                          ).withOpacity(0.1),
+                                          borderRadius: BorderRadius.circular(20),
+                                        ),
+                                        child: const Center(
+                                          child: Icon(
+                                            Icons.trending_up,
+                                            color: Color(0xFF9C27B0),
+                                            size: 20,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Text(
+                                        'الأكثر ربحية',
+                                        style: TextStyle(
+                                          fontSize: 14,
+                                          color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+                                          fontFamily: 'Cairo',
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  TextButton(
+                                    onPressed: () {
+                                      // TODO: Navigate to detailed view
+                                    },
+                                    child: const Row(
+                                      children: [
+                                        Text(
+                                          'عرض الكل',
+                                          style: TextStyle(
+                                            color: Color(0xFF1dc962),
+                                            fontFamily: 'Cairo',
+                                          ),
+                                        ),
+                                        Icon(
+                                          Icons.chevron_left,
+                                          color: Color(0xFF1dc962),
+                                          size: 16,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 16),
+                              // Product list
+                              _buildMostProfitableProducts(
+                                reportData.recentSales,
+                                medicines,
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 24),
+                        // Recent invoices
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text(
+                                  'الفواتير الأخيرة',
+                                  style: TextStyle(
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.bold,
+                                    color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
+                                    fontFamily: 'Cairo',
+                                  ),
+                                ),
+                                Row(
+                                  children: [
+                                    IconButton(
+                                      icon: Icon(
+                                        Icons.filter_list,
+                                        color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+                                      ),
+                                      onPressed: () {
+                                        // TODO: Implement filter
+                                      },
+                                    ),
+                                    IconButton(
+                                      icon: Icon(
+                                        Icons.search,
+                                        color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+                                      ),
+                                      onPressed: () {
+                                        // TODO: Implement search
+                                      },
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 16),
+                            // Invoice and payment list
+                            (reportData.recentSales.isEmpty &&
+                                    reportData.payments.isEmpty)
+                                ? const Center(
+                                    child: Padding(
+                                      padding: EdgeInsets.all(32.0),
+                                    child: Text(
+                                      'لا توجد فواتير أو سندات قبض بعد',
+                                      style: TextStyle(
+                                        fontSize: 16,
+                                        color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+                                        fontFamily: 'Cairo',
+                                      ),
+                                    ),
+                                    ),
+                                  )
+                                : Column(
+                                    children: [
+                                      // Show recent sales
+                                      ...reportData.recentSales.map((sale) {
+                                        return _buildInvoiceCard(
+                                          _getSaleDescription(sale),
+                                          '#${sale.id}',
+                                          _formatDate(sale.date),
+                                          '${NumberFormat("#,##0", "ar_SA").format(sale.netAmount)} ريال',
+                                          sale.paymentType,
+                                          'sale',
+                                        );
+                                      }),
+                                      // Show recent payments
+                                      ...reportData.payments.take(3).map((payment) {
+                                        return FutureBuilder<String>(
+                                          future: _getCustomerName(payment.customerId),
+                                          builder: (context, snapshot) {
+                                            final customerName = snapshot.data ?? 'عميل #${payment.customerId}';
+                                            return _buildPaymentCard(
+                                              'سند قبض من $customerName',
+                                              'PR#${payment.id ?? 0}',
+                                              _formatDate(payment.date),
+                                              '${NumberFormat("#,##0", "ar_SA").format(payment.amount)} ريال',
+                                              payment.notes,
+                                              payment,
+                                            );
+                                          },
+                                        );
+                                      }),
+                                    ],
+                                  ),
+                          ],
+                        ),
+                      ],
+                    );
+                  },
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildPeriodButton(String period, bool isSelected, bool isDark) {
+    return Container(
+      decoration: BoxDecoration(
+        color: isSelected
+            ? AppColors.primary.withOpacity(0.2)
+            : Colors.transparent,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: TextButton(
+        onPressed: () {
+          setState(() {
+            _selectedPeriod = period;
+          });
+        },
+        child: Text(
+          period,
+          style: TextStyle(
+            fontSize: 14,
+            fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+            color: isSelected
+                ? AppColors.primary
+                : (isDark ? AppColors.darkTextSecondary : AppColors.textSecondary),
+            fontFamily: 'Cairo',
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildFilterButton(
+    String label,
+    IconData icon,
+    bool isSelected,
+    VoidCallback onTap,
+  ) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: isSelected ? const Color(0xFF1dc962) : Colors.grey.shade100,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(
+            color: isSelected ? const Color(0xFF1dc962) : Colors.grey.shade300,
+          ),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              icon,
+              size: 16,
+              color: isSelected ? Colors.white : Colors.grey.shade600,
+            ),
+            const SizedBox(width: 4),
+            Text(
+              label,
+              style: TextStyle(
+                color: isSelected ? Colors.white : Colors.grey.shade600,
+                fontWeight: FontWeight.bold,
+                fontFamily: 'Cairo',
+                fontSize: 12,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _setFilter(String filter) {
+    setState(() {
+      _selectedPeriod = filter;
+    });
+  }
+
+  Future<void> _showDeleteConfirmation(String invoiceNumber) async {
+    // Extract sale ID from invoice number (remove #)
+    final saleId = int.tryParse(invoiceNumber.replaceAll('#', ''));
+    if (saleId == null) return;
+
+    await showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text(
+          'تأكيد الحذف',
+          style: TextStyle(
+            fontFamily: 'Cairo',
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        content: Text(
+          'هل أنت متأكد من حذف الفاتورة $invoiceNumber؟\nهذا الإجراء لا يمكن التراجع عنه.',
+          style: const TextStyle(fontFamily: 'Cairo'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text(
+              'إلغاء',
+              style: TextStyle(fontFamily: 'Cairo', color: Colors.grey),
+            ),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              Navigator.of(context).pop();
+              await _deleteSale(saleId);
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.red,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+            child: const Text(
+              'حذف',
+              style: TextStyle(fontFamily: 'Cairo', color: Colors.white),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _deleteSale(int saleId) async {
+    try {
+      final databaseService = Provider.of<DatabaseService>(
+        context,
+        listen: false,
+      );
+
+      await databaseService.deleteSale(saleId);
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('تم حذف الفاتورة بنجاح'),
+            backgroundColor: Color(0xFF1dc962),
+          ),
+        );
+
+        // Refresh the data
+        setState(() {});
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('حدث خطأ أثناء حذف الفاتورة: $e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _showDeletePaymentConfirmation(Payment payment) async {
+    // Get customer name
+    final databaseService = Provider.of<DatabaseService>(context, listen: false);
+    final customer = await databaseService.getCustomerById(payment.customerId);
+    final customerName = customer?.name ?? 'غير معروف';
+
+    if (!mounted) return;
+
+    await showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text(
+          'تأكيد الحذف',
+          style: TextStyle(
+            fontFamily: 'Cairo',
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              'هل أنت متأكد من حذف سند القبض من العميل "$customerName" بمبلغ ${NumberFormat("#,##0", "ar_SA").format(payment.amount)} ريال؟',
+              style: const TextStyle(fontFamily: 'Cairo'),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'سيتم إضافة هذا المبلغ إلى رصيد العميل المستحق.',
+              style: TextStyle(
+                fontFamily: 'Cairo',
+                color: Colors.orange,
+                fontSize: 12,
+              ),
+              textAlign: TextAlign.center,
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text(
+              'إلغاء',
+              style: TextStyle(fontFamily: 'Cairo', color: Colors.grey),
+            ),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              Navigator.of(context).pop();
+              await _deletePayment(payment);
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.red,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+            child: const Text(
+              'حذف',
+              style: TextStyle(fontFamily: 'Cairo', color: Colors.white),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _deletePayment(Payment payment) async {
+    try {
+      final databaseService = Provider.of<DatabaseService>(
+        context,
+        listen: false,
+      );
+
+      await databaseService.deletePayment(payment.id!);
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('تم حذف سند القبض بنجاح'),
+            backgroundColor: Color(0xFF1dc962),
+          ),
+        );
+
+        // Refresh the data
+        setState(() {});
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('حدث خطأ أثناء حذف سند القبض: $e')),
+        );
+      }
+    }
+  }
+
+  Future<String> _getCustomerName(int customerId) async {
+    try {
+      final databaseService = Provider.of<DatabaseService>(context, listen: false);
+      final customer = await databaseService.getCustomerById(customerId);
+      return customer?.name ?? 'عميل #$customerId';
+    } catch (e) {
+      return 'عميل #$customerId';
+    }
+  }
+
+  Widget _buildSummaryCard(
+    String title,
+    String value,
+    IconData icon,
+    Color color,
+  ) {
+    return Consumer<ThemeService>(
+      builder: (context, themeService, child) {
+        final isDark = themeService.isDarkMode;
+        return Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: isDark ? [
+                AppColors.darkCardBackground,
+                AppColors.darkSurfaceVariant,
+              ] : [
+                AppColors.cardBackground,
+                AppColors.surfaceVariant,
+              ],
+            ),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: isDark ? AppColors.darkBorder : AppColors.border,
+              width: 1,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: isDark 
+                    ? AppColors.darkPrimary.withValues(alpha: 0.1)
+                    : AppColors.primary.withValues(alpha: 0.08),
+                blurRadius: 15,
+                offset: const Offset(0, 4),
+                spreadRadius: 1,
+              ),
+              BoxShadow(
+                color: isDark 
+                    ? Colors.black.withValues(alpha: 0.2)
+                    : Colors.black.withValues(alpha: 0.03),
+                blurRadius: 8,
+                offset: const Offset(0, 2),
+              ),
+            ],
+          ),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: color.withOpacity(0.1),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Center(child: Icon(icon, color: color, size: 20)),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            title,
+            style: TextStyle(
+              fontSize: 14,
+              color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+              fontFamily: 'Cairo',
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            value,
+            style: TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.bold,
+              color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
+              fontFamily: 'Cairo',
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildProductProfitRow(String productName, String profit) {
+    return Consumer<ThemeService>(
+      builder: (context, themeService, child) {
+        final isDark = themeService.isDarkMode;
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                productName,
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                  color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
+                  fontFamily: 'Cairo',
+                ),
+              ),
+              Text(
+                profit,
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                  color: isDark ? AppColors.darkPrimary : AppColors.primary,
+                  fontFamily: 'Cairo',
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildInvoiceCard(
+    String productName,
+    String invoiceNumber,
+    String date,
+    String amount,
+    String paymentType,
+    String type,
+  ) {
+    return Consumer<ThemeService>(
+      builder: (context, themeService, child) {
+        final isDark = themeService.isDarkMode;
+        return Container(
+          margin: const EdgeInsets.only(bottom: 12),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: isDark ? [
+                AppColors.darkCardBackground,
+                AppColors.darkSurfaceVariant,
+              ] : [
+                AppColors.cardBackground,
+                AppColors.surfaceVariant,
+              ],
+            ),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: isDark ? AppColors.darkBorder : AppColors.border,
+              width: 1,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: isDark 
+                    ? AppColors.darkPrimary.withValues(alpha: 0.1)
+                    : AppColors.primary.withValues(alpha: 0.08),
+                blurRadius: 10,
+                offset: const Offset(0, 2),
+              ),
+            ],
+          ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  productName,
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                    color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
+                    fontFamily: 'Cairo',
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '$invoiceNumber\n$date',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+                    fontFamily: 'Cairo',
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: paymentType == 'cash'
+                        ? Colors.green.withOpacity(0.1)
+                        : Colors.orange.withOpacity(0.1),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    paymentType == 'cash' ? 'نقدي' : 'آجل',
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.bold,
+                      color:
+                          paymentType == 'cash' ? Colors.green : Colors.orange,
+                      fontFamily: 'Cairo',
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Row(
+            children: [
+              Text(
+                amount,
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                  color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
+                  fontFamily: 'Cairo',
+                ),
+              ),
+              const SizedBox(width: 8),
+              GestureDetector(
+                onTap: () async {
+                  // Handle print action
+                  final saleId = int.tryParse(invoiceNumber.replaceAll('#', ''));
+                  if (saleId == null) return;
+                  try {
+                    final databaseService = Provider.of<DatabaseService>(context, listen: false);
+                    final sales = await databaseService.getAllSales();
+                    final sale = sales.firstWhere((s) => s.id == saleId, orElse: () => Sale(
+                      id: saleId,
+                      date: DateTime.now().toIso8601String(),
+                      items: const [],
+                      totalAmount: 0,
+                      discount: 0,
+                      tax: 0,
+                      netAmount: 0,
+                      paymentType: 'cash',
+                    ));
+                    if (sale.items.isEmpty) {
+                      // Load items when needed
+                      sale.items.addAll(await databaseService.getSaleItems(saleId));
+                    }
+                    // Show preview
+                    if (!mounted) return;
+                    await showDialog(
+                      context: context,
+                      builder: (ctx) {
+                        return Dialog(
+                          child: SizedBox(
+                            width: 600,
+                            height: 800,
+                            child: PdfPreview(
+                              canChangePageFormat: false,
+                              canChangeOrientation: false,
+                              build: (format) async {
+                                return await PrintService.generateSaleInvoicePdfBytes(sale);
+                              },
+                            ),
+                          ),
+                        );
+                      },
+                    );
+                  } catch (e) {
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text('تعذر طباعة الفاتورة: $e')),
+                      );
+                    }
+                  }
+                },
+                child: Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFE5E7EB),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: const Center(
+                    child: Icon(Icons.print, color: Colors.grey, size: 20),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              GestureDetector(
+                onTap: () => _showDeleteConfirmation(invoiceNumber),
+                child: Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: Colors.red.withOpacity(0.1),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: const Center(
+                    child: Icon(Icons.delete, color: Colors.red, size: 20),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPaymentCard(
+    String description,
+    String paymentNumber,
+    String date,
+    String amount,
+    String? notes,
+    Payment payment,
+  ) {
+    return Consumer<ThemeService>(
+      builder: (context, themeService, child) {
+        final isDark = themeService.isDarkMode;
+        return Container(
+          margin: const EdgeInsets.only(bottom: 12),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: isDark ? [
+                AppColors.darkCardBackground,
+                AppColors.darkSurfaceVariant,
+              ] : [
+                AppColors.cardBackground,
+                AppColors.surfaceVariant,
+              ],
+            ),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: isDark ? AppColors.darkBorder : AppColors.border,
+              width: 1,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: isDark 
+                    ? AppColors.darkPrimary.withValues(alpha: 0.1)
+                    : AppColors.primary.withValues(alpha: 0.08),
+                blurRadius: 10,
+                offset: const Offset(0, 2),
+              ),
+            ],
+          ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  description,
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                    color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
+                    fontFamily: 'Cairo',
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '$paymentNumber\n$date',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+                    fontFamily: 'Cairo',
+                  ),
+                ),
+                if (notes != null && notes.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    'ملاحظة: $notes',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+                      fontFamily: 'Cairo',
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 4),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF1dc962).withOpacity(0.1),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Text(
+                    'سند قبض',
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.bold,
+                      color: Color(0xFF1dc962),
+                      fontFamily: 'Cairo',
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Row(
+            children: [
+              Text(
+                amount,
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                  color: isDark ? AppColors.darkPrimary : AppColors.primary,
+                  fontFamily: 'Cairo',
+                ),
+              ),
+              const SizedBox(width: 8),
+              GestureDetector(
+                onTap: () => _showDeletePaymentConfirmation(payment),
+                child: Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: Colors.red.withOpacity(0.1),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: const Center(
+                    child: Icon(
+                      Icons.delete,
+                      color: Colors.red,
+                      size: 20,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<Map<String, dynamic>> _loadReportData(BuildContext context) async {
+    final databaseService = Provider.of<DatabaseService>(
+      context,
+      listen: false,
+    );
+
+    final sales = await databaseService.getAllSales();
+    final medicines = await databaseService.getAllMedicines();
+    final payments = await databaseService.getAllPayments();
+
+    // تحميل عناصر البيع لكل عملية بيع
+    for (var sale in sales) {
+      if (sale.items.isEmpty) {
+        sale.items.addAll(await databaseService.getSaleItems(sale.id!));
+      }
+    }
+
+    // Filter sales based on selected period and payment type
+    List<Sale> filteredSales = [];
+
+    // First filter by period
+    if (_selectedPeriod == 'اليوم') {
+      final today = DateTime.now();
+      filteredSales = sales.where((sale) {
+        try {
+          final saleDate = DateTime.parse(sale.date);
+          return saleDate.year == today.year &&
+              saleDate.month == today.month &&
+              saleDate.day == today.day;
+        } catch (e) {
+          return false;
+        }
+      }).toList();
+    } else if (_selectedPeriod == 'الشهر') {
+      final today = DateTime.now();
+      filteredSales = sales.where((sale) {
+        try {
+          final saleDate = DateTime.parse(sale.date);
+          return saleDate.year == today.year &&
+              saleDate.month == today.month;
+        } catch (e) {
+          return false;
+        }
+      }).toList();
+    } else if (_selectedPeriod == 'السنة') {
+      final today = DateTime.now();
+      filteredSales = sales.where((sale) {
+        try {
+          final saleDate = DateTime.parse(sale.date);
+          return saleDate.year == today.year;
+        } catch (e) {
+          return false;
+        }
+      }).toList();
+    } else if (_selectedPeriod == 'نقدي') {
+      filteredSales =
+          sales.where((sale) => sale.paymentType == 'cash').toList();
+    } else if (_selectedPeriod == 'آجل') {
+      filteredSales =
+          sales.where((sale) => sale.paymentType == 'credit').toList();
+    } else {
+      filteredSales = List.from(sales);
+    }
+
+    // Then filter by search query
+    if (_searchQuery.isNotEmpty) {
+      filteredSales = filteredSales.where((sale) {
+        // Search in patient name, customer ID, or sale ID
+        final searchLower = _searchQuery.toLowerCase();
+        return (sale.patientName?.toLowerCase().contains(searchLower) ??
+                false) ||
+            (sale.customerId?.toString().contains(searchLower) ?? false) ||
+            (sale.id?.toString().contains(searchLower) ?? false);
+      }).toList();
+    }
+
+    // Sort sales by date (most recent first) and take the latest 5
+    filteredSales.sort((a, b) => b.date.compareTo(a.date));
+    final recentSales = filteredSales.take(5).toList();
+
+    // Calculate total sales (only invoices, not payment receipts)
+    double totalSales = 0;
+    for (var sale in filteredSales) {
+      totalSales += sale.netAmount;
+    }
+
+    // Calculate total profit from sale items (using stored profit values)
+    double totalProfit = 0;
+    for (var sale in filteredSales) {
+      for (var item in sale.items) {
+        totalProfit += item.profit;
+      }
+    }
+
+    // Calculate total payment receipts
+    double totalPayments = 0;
+    for (var payment in payments) {
+      totalPayments += payment.amount;
+    }
+
+    // Calculate total revenue (sales + payments)
+    double totalRevenue = totalSales;
+    for (var payment in payments) {
+      totalRevenue += payment.amount;
+    }
+
+    // Calculate average invoice amount (including payment receipts)
+    double averageInvoiceAmount = 0;
+    int totalTransactions = filteredSales.length + payments.length;
+    if (totalTransactions > 0) {
+      averageInvoiceAmount = totalRevenue / totalTransactions;
+    }
+
+    return {
+      'reportData': ReportData(
+        totalSales: totalSales,
+        totalProfit: totalProfit,
+        totalRevenue: totalRevenue,
+        totalPayments: totalPayments,
+        averageInvoiceAmount: averageInvoiceAmount,
+        salesData: _generateSalesData(filteredSales),
+        recentSales: recentSales,
+        payments: payments,
+      ),
+      'medicines': medicines,
+    };
+  }
+
+  List<BarChartGroupData> _generateSalesData(List<Sale> sales) {
+    // Group sales by day of week for the chart
+    final Map<int, double> salesByDay = {};
+
+    for (var i = 0; i < 7; i++) {
+      salesByDay[i] = 0.0;
+    }
+
+    for (var sale in sales) {
+      try {
+        final date = DateTime.parse(sale.date);
+        final dayOfWeek = date.weekday % 7; // 0 = Sunday, 1 = Monday, etc.
+        salesByDay[dayOfWeek] = (salesByDay[dayOfWeek] ?? 0) + sale.netAmount;
+      } catch (e) {
+        // Ignore parsing errors
+      }
+    }
+
+    return salesByDay.entries.map((entry) {
+      return BarChartGroupData(
+        x: entry.key,
+        barRods: [
+          BarChartRodData(
+            toY: entry.value / 1000,
+            color: const Color(0xFF1dc962),
+          ),
+        ],
+      );
+    }).toList();
+  }
+
+  String _getSaleDescription(Sale sale) {
+    if (sale.patientName != null && sale.patientName!.isNotEmpty) {
+      return 'فاتورة - ${sale.patientName}';
+    } else if (sale.customerId != null) {
+      return 'فاتورة عميل #${sale.customerId}';
+    } else {
+      return 'فاتورة نقدية';
+    }
+  }
+
+  String _formatDate(String dateString) {
+    try {
+      final date = DateTime.parse(dateString);
+      final now = DateTime.now();
+      final difference = now.difference(date).inDays;
+
+      if (difference == 0) {
+        return 'اليوم';
+      } else if (difference == 1) {
+        return 'أمس';
+      } else if (difference < 7) {
+        return 'منذ $difference أيام';
+      } else {
+        return '${date.day}/${date.month}/${date.year}';
+      }
+    } catch (e) {
+      return dateString;
+    }
+  }
+
+  Widget _buildMostProfitableProducts(
+    List<Sale> sales,
+    List<Medicine> medicines,
+  ) {
+    return Consumer<ThemeService>(
+      builder: (context, themeService, child) {
+        final isDark = themeService.isDarkMode;
+        if (sales.isEmpty) {
+          return Center(
+            child: Padding(
+              padding: const EdgeInsets.all(16.0),
+              child: Text(
+                'لا توجد مبيعات بعد',
+                style: TextStyle(
+                  fontSize: 14,
+                  color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+                  fontFamily: 'Cairo',
+                ),
+              ),
+            ),
+          );
+        }
+
+        // حساب الأرباح لكل دواء من المبيعات الحديثة
+        Map<String, double> medicineProfits = {};
+
+        for (var sale in sales) {
+          for (var item in sale.items) {
+            // استخدام قيمة الربح المحفوظة في قاعدة البيانات
+            medicineProfits[item.medicineName] =
+                (medicineProfits[item.medicineName] ?? 0) + item.profit;
+          }
+        }
+
+        // ترتيب الأدوية حسب الربح
+        var sortedMedicines = medicineProfits.entries.toList()
+          ..sort((a, b) => b.value.compareTo(a.value));
+
+        // أخذ أفضل 3 أدوية
+        var topMedicines = sortedMedicines.take(3).toList();
+
+        return Column(
+          children: topMedicines.map((entry) {
+            return _buildProductProfitRow(
+              entry.key,
+              '${NumberFormat("#,##0", "ar_SA").format(entry.value)} ريال',
+            );
+          }).toList(),
+        );
+      },
+    );
+  }
+}
+
+class ReportData {
+  final double totalSales;
+  final double totalProfit;
+  final double totalRevenue;
+  final double totalPayments;
+  final double averageInvoiceAmount;
+  final List<BarChartGroupData> salesData;
+  final List<Sale> recentSales;
+  final List<Payment> payments;
+
+  ReportData({
+    required this.totalSales,
+    required this.totalProfit,
+    required this.totalRevenue,
+    required this.totalPayments,
+    required this.averageInvoiceAmount,
+    required this.salesData,
+    required this.recentSales,
+    required this.payments,
+  });
+
+  factory ReportData.empty() {
+    return ReportData(
+      totalSales: 0.0,
+      totalProfit: 0.0,
+      totalRevenue: 0.0,
+      totalPayments: 0.0,
+      averageInvoiceAmount: 0.0,
+      salesData: [],
+      recentSales: [],
+      payments: [],
+    );
+  }
+}
